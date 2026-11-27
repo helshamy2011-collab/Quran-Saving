@@ -9,7 +9,7 @@ import {
 } from './store.js';
 import { todayPlan, recordSession, recordPractice, isReadIssue, stats, projection, previewChunk, dueWeak, weakAyahs, memorizedSet, surahProgress, setFocus, UNIT_LABEL, WEAK_INTERVALS } from './plan.js';
 import { STATUS, isMistake } from './matcher.js';
-import { canListen } from './speech.js';
+import { canListen, quranAsrSupported } from './speech.js';
 import { Recitation, STATUS_LABEL, wordsOf } from './recitation.js';
 import { icon } from './icons.js';
 import { renderGuided } from './guided.js';
@@ -23,7 +23,7 @@ import { voiceFix } from './voicefix.js';
 import { Player, wordUrl, ayahUrl } from './audio.js';
 
 // رقم الإصدار — لازم يساوي رقم ذاكرة العمل بدون إنترنت في sw.js (يتأكد منه الاختبار)
-export const APP_VERSION = 32;
+export const APP_VERSION = 33;
 let reloadPending = false; // وصل تحديث أثناء التسميع: نعيد التحميل عند الرجوع لأي تبويب
 
 const app = document.getElementById('app');
@@ -1611,6 +1611,9 @@ function renderPlan({ welcome = false } = {}) {
       <fieldset class="card">
         <legend>${icon('bell')}التسميع والتذكير</legend>
         <div class="field-row">
+          ${quranAsrSupported ? '' : `<label class="field"><span>لهجة التعرف على الصوت</span><select name="lang">
+            ${[['ar-SA', 'العربية (السعودية)'], ['ar-EG', 'العربية (مصر)'], ['ar-AE', 'العربية (الإمارات)'], ['ar-JO', 'العربية (الأردن)'], ['ar-MA', 'العربية (المغرب)']].map(([v, l]) => `<option value="${v}" ${v === s.lang ? 'selected' : ''}>${l}</option>`).join('')}
+          </select></label>`}
           <label class="field"><span>القارئ (للاستماع)</span><select name="reciter">
             ${Object.entries(RECITERS).map(([v, l]) => `<option value="${v}" ${v === s.reciter ? 'selected' : ''}>${l}</option>`).join('')}
           </select></label>
@@ -1668,7 +1671,7 @@ function renderPlan({ welcome = false } = {}) {
       farAmount: Math.max(0.5, Number(fd.get('farAmount')) || 1),
       farUnit: fd.get('farUnit'),
       prior: fd.getAll('prior').map(Number),
-      lang: s.lang, // لهجة التعرف الصوتي بتاع المتصفح (احتياطي بس للأجهزة اللي ما تشغّلش نموذج القرآن)
+      lang: fd.get('lang') || s.lang, // لهجة سماع المتصفح: بتظهر بس على الأجهزة اللي ما تشغّلش نموذج القرآن
       reciter: fd.get('reciter'),
       warnWeak: fd.get('warnWeak') === 'on',
       voiceFix: fd.get('voiceFix') === 'on',

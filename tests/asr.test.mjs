@@ -107,3 +107,29 @@ test('كلمة من آية متشابهة تنفع بنفس الدرجة: ما �
   assert.equal(v.verified[0], false);
   assert.deepEqual(v.tokens, ['وكلوا']);
 });
+
+// ---------- تحويل الصوت لـ 16 kHz (resample.js) ----------
+import { Resampler } from '../js/asr/resample.js';
+
+const sine = (rate, f, sec, amp = 0.5) => Float32Array.from({ length: Math.round(rate * sec) }, (_, i) => amp * Math.sin((2 * Math.PI * f * i) / rate));
+const rmsOf = (x) => Math.sqrt(x.reduce((a, v) => a + v * v, 0) / x.length);
+function pushChunks(rs, x, size) { const parts = []; for (let i = 0; i < x.length; i += size) parts.push(rs.push(x.subarray(i, i + size))); return join(...parts); }
+
+test('التحويل لـ 16 kHz: الصوت العادي زي ما هو، والطول صح، والدفعات ما بتقطّعش', () => {
+  for (const rate of [48000, 44100]) {
+    const x = sine(rate, 1000, 1);
+    const whole = new Resampler(rate).push(x);
+    const chunked = pushChunks(new Resampler(rate), x, 2048);
+    assert.ok(Math.abs(whole.length - 16000) < 40, `${rate}: ${whole.length}`);
+    assert.equal(chunked.length, whole.length);
+    let maxd = 0; for (let i = 0; i < whole.length; i++) maxd = Math.max(maxd, Math.abs(whole[i] - chunked[i]));
+    assert.ok(maxd < 1e-4, `chunks differ ${maxd}`);
+    const mid = whole.subarray(2000, 14000);
+    assert.ok(Math.abs(rmsOf(mid) - 0.5 / Math.SQRT2) < 0.02, `${rate}: rms ${rmsOf(mid)}`);
+  }
+});
+
+test('التحويل لـ 16 kHz: الترددات فوق اللي النموذج بيسمعه بتتشال (ما تتقلبش تشويش)', () => {
+  const out = new Resampler(48000).push(sine(48000, 12000, 1));
+  assert.ok(rmsOf(out.subarray(2000, 14000)) < 0.01, `rms ${rmsOf(out.subarray(2000, 14000))}`);
+});

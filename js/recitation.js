@@ -113,6 +113,7 @@ export class Recitation {
   // visible(i, word): هل الكلمة ظاهرة قبل قراءتها؟
   // given: أول كذا كلمة معطاة كبداية سؤال («كمّل الآية»)
   load({ ayahs, visible = () => false, reading = false, given = 0 }) {
+    this.gen = (this.gen || 0) + 1; // مقطع جديد: الكلام اللي اتقال للمقطع اللي قبله ما يتحسبش هنا
     this.ayahs = ayahs;
     this.words = wordsOf(ayahs);
     this.matcher = new Matcher(this.words);
@@ -272,7 +273,10 @@ export class Recitation {
   }
 
   onWords(tokens, isFinal, key, alts, asr = null) {
-    if (this.completed || this.paused || !this.matcher) return;
+    if (this.completed || !this.matcher) return;
+    // وقت الإيقاف المؤقت (صوت القارئ، نافذة الآية) الميكروفون مقفول؛ بس الجملة اللي خلصت قبل الإيقاف
+    // («نموذج القرآن» بيفكّها بعد ما يقف) بتتحسب، طالما لسه على نفس المقطع
+    if (this.paused && !(isFinal && this.gen === this.pauseGen)) return;
     this.heardEl.textContent = `سمعت: ${tokens.join(' ')}`;
     const m = this.matcher;
     // الميكروفون أعاد التشغيل (بعد وقفة): قد تكون كلمة ضاعت في الفجوة
@@ -376,6 +380,7 @@ export class Recitation {
   // إيقاف مؤقت (أثناء تشغيل صوت القارئ حتى لا يسمع الميكروفون السماعة)
   pause() {
     this.paused = true;
+    this.pauseGen = this.gen;
     this.resumeAfter = this.listening;
     if (this.listening) this.listener.stop();
     this.syncMic();

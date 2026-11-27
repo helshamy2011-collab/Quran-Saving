@@ -75,11 +75,35 @@ export class Listener {
 }
 
 // ---------- طريقة السماع ----------
-// التسميع كله بـ«نموذج القرآن» (متدرّب على التلاوة، على الجهاز نفسه). التعرف الصوتي بتاع المتصفح احتياطي بس
-// للأجهزة القديمة اللي ما تقدرش تشغّل النموذج
+// التسميع كله بـ«نموذج القرآن» (متدرّب على التلاوة، على الجهاز نفسه). التعرف الصوتي بتاع المتصفح احتياطي بس:
+// للأجهزة اللي ما تقدرش تشغّل النموذج، أو لو النموذج ما اشتغلش فعلاً على الجهاز (وقتها نحوّل لوحدنا)
 export { quranAsrSupported };
+let quranFailed = false; // النموذج ما اشتغلش في الجلسة دي: ما نحاولش تاني لحد ما الصفحة تتفتح من جديد
 export const canListen = () => quranAsrSupported || speechSupported;
 
+class AutoListener {
+  constructor(opts) {
+    this.opts = opts;
+    this.inner = new QuranListener({ ...opts, onError: (msg, info) => this.failed(msg, info) });
+  }
+
+  get active() { return this.inner.active; }
+  get revisesInterim() { return !!this.inner.revisesInterim; }
+  start() { this.inner.start(); }
+  stop() { this.inner.stop(); }
+
+  failed(msg, info) {
+    if (info?.engine && speechSupported && this.inner instanceof QuranListener) {
+      quranFailed = true;
+      this.inner = new Listener(this.opts);
+      this.opts.onStatus?.('نموذج القرآن ما اشتغلش على الجهاز ده، فالتسميع هيكمّل بسماع الجهاز. اضغط على الميكروفون وابدأ.');
+      return;
+    }
+    this.opts.onError?.(msg);
+  }
+}
+
 export function createListener(opts) {
-  return quranAsrSupported ? new QuranListener(opts) : new Listener(opts);
+  if (quranAsrSupported && !quranFailed) return new AutoListener(opts);
+  return new Listener(opts);
 }
