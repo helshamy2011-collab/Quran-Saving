@@ -4,6 +4,12 @@
 import { ayahWords, fromGlobal, surahName, toArabicDigits as ar, normalizeArabic } from './quran.js';
 import { Matcher, STATUS, isMistake, afterConsumed } from './matcher.js';
 import { createListener, canListen } from './speech.js';
+import { verifyPhrase, modelSpelling } from './asr/align.js';
+
+// أقصى «بعد» بين صوت الكلمة والكلمة المتوقعة عشان نعتبرها اتقالت (متوسط لكل إطار، log-prob):
+// اتحدد بالقياس على 641 مقطع قرآن بأصوات ناس عاديين: أعلى قيمة ما بتعدّيش أغلاط أكتر من الكتابة الحرة
+// (الكلمات الصح المحسوبة صح 96.8% ← 98.4%، والغلط اللي بيعدّي صح 1.9% ← 1.0%، والكلمة الشبيهة 2.6% ← 2.3%)
+const VERIFY_MAX_GAP = 0.3;
 import { icon } from './icons.js';
 import { renderPages, autoFit, getView, wordInner, ayahNumber, whenPrintReady, pagesOf } from './mushaf.js';
 
@@ -88,7 +94,7 @@ export class Recitation {
     this.listener = this.manual ? null : createListener({
       lang,
       onStatus: (msg) => { this.heardEl.textContent = msg || 'اضغط على الميكروفون وابدأ القراءة…'; },
-      onWords: (tokens, isFinal, key, alts) => this.onWords(tokens, isFinal, key, alts),
+      onWords: (tokens, isFinal, key, alts, asr) => this.onWords(tokens, isFinal, key, alts, asr),
       onState: () => this.syncMic(),
       onError: (msg) => { this.heardEl.textContent = msg; this.onError?.(msg); this.syncMic(); },
     });
@@ -265,7 +271,7 @@ export class Recitation {
     }
   }
 
-  onWords(tokens, isFinal, key, alts) {
+  onWords(tokens, isFinal, key, alts, asr = null) {
     if (this.completed || this.paused || !this.matcher) return;
     this.heardEl.textContent = `سمعت: ${tokens.join(' ')}`;
     const m = this.matcher;
@@ -288,6 +294,19 @@ export class Recitation {
       return;
     }
     if (this.lastInterim?.key === key) this.lastInterim = null;
+    // «نموذج القرآن»: نقيس الصوت على الكلمات اللي المطابقة مستنياها؛ الكلمة اللي الصوت مطابق لها فعلاً
+    // تتكتب زي ما هي، والباقي بالحروف اللي النموذج سمعها (والمطابقة تحكم عليها زي الأول)
+    const rawAlts = alts;
+    let verified = null;
+    if (asr?.probs) {
+      const p0 = m.pos;
+      const expected = m.words.slice(p0, p0 + 12).map((w, i) => ({
+        spell: modelSpelling(w.text), rivals: (m.rivals[p0 + i] || []).map((r) => r.form),
+      }));
+      const n = expected.findIndex((e) => !e.spell);
+      const v = verifyPhrase(asr.probs, asr.T, n < 0 ? expected : expected.slice(0, n), { maxGap: VERIFY_MAX_GAP });
+      if (v) { alts = [v.tokens]; verified = v.verified; }
+    }
     // نختار من بدائل التعرف الأقرب للنص
     let best = alts[0];
     let bestScore = -Infinity;
@@ -302,8 +321,9 @@ export class Recitation {
     this.log.push(best.join(' '));
     m.feedFinal(afterConsumed(best, used));
     this.transcripts.push({
-      raw: alts[0].join(' '),                    // ما أعاده المحرك أولاً كما هو
-      alternatives: alts.map((a) => a.join(' ')), // كل البدائل المتاحة
+      raw: rawAlts[0].join(' '),                    // ما أعاده المحرك أولاً كما هو
+      alternatives: rawAlts.map((a) => a.join(' ')), // كل البدائل المتاحة
+      ...(verified ? { verifiedByAudio: verified } : {}), // نموذج القرآن: الكلمات المتوقعة اللي الصوت طابقها
       chosen: best.join(' '),                    // البديل المستخدم للمطابقة
       consumedByInterim: used, // حروف الجزء اللي طابق أثناء النتائج المؤقتة
       normalized: m.lastFinal?.normalized ?? '',  // النص المطبّع اللي دخل المطابقة

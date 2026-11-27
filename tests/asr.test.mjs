@@ -59,3 +59,51 @@ test('ملف النموذج هو نفسه بدون تعديل', async () => {
   const buf = await readFile(new URL('../models/quran-asr-tiny/model.int8.onnx', import.meta.url));
   assert.equal(createHash('sha256').update(buf).digest('hex'), '58de6db034bb4f6516b3bc1c68e7a0ac4e77abffe603a550ee87b39dcd0c7ac6');
 });
+
+// ---------- الاستماع للكلمة المتوقعة (align.js) ----------
+import { alignWords, verifyPhrase, modelSpelling } from '../js/asr/align.js';
+
+// احتمالات مصطنعة: كل حرف ٣ إطارات واضحة، وفراغ بين الحروف، وفاصل بين الكلمات
+function fakeProbs(text, { blur = 0 } = {}) {
+  const V = TOKENS.length;
+  const seq = [];
+  for (const ch of text) { const id = TOKENS.indexOf(ch); seq.push(id, id, id, 0); }
+  const lp = new Float32Array(seq.length * V).fill(-9);
+  seq.forEach((id, t) => { lp[t * V + id] = -blur; lp[t * V + 0] = Math.max(lp[t * V + 0], -4); });
+  return { lp, T: seq.length };
+}
+
+test('حروف النموذج: من غير تشكيل، والألف الخنجرية بتتشال، والتاء المربوطة هاء (زي تدريب النموذج)', () => {
+  assert.equal(modelSpelling('ٱلسَّمَٰوَٰتِ'), 'السموت');
+  assert.equal(modelSpelling('وَٱلۡمَلَٰٓئِكَةُ'), 'والمليكه');
+  assert.equal(modelSpelling('فَلۡيَنظُرِ'), 'فلينظر');
+});
+
+test('المحاذاة: بتلاقي عدد الكلمات اللي اتقالت فعلاً، والكلمة المطابقة بعدها صغير', () => {
+  const { lp, T } = fakeProbs('فلينظر الانسن مم');
+  const al = alignWords(lp, T, ['فلينظر', 'الانسن', 'مم', 'خلق', 'خلق']);
+  assert.equal(al.k, 3);
+  assert.ok(al.words.every((w) => w.gap < 0.3), JSON.stringify(al.words));
+});
+
+test('الكلمة اللي اتقالت هي المتوقعة: تتكتب زي ما هي', () => {
+  const { lp, T } = fakeProbs('فلينظر الانسن');
+  const v = verifyPhrase(lp, T, [{ spell: 'فلينظر' }, { spell: 'الانسن' }], { maxGap: 0.3 });
+  assert.deepEqual(v.tokens, ['فلينظر', 'الانسن']);
+  assert.deepEqual(v.verified, [true, true]);
+});
+
+test('كلمة غير المتوقعة اتقالت: ما تتكتبش كأنها المتوقعة (تفضل بالحروف اللي اتسمعت)', () => {
+  const { lp, T } = fakeProbs('فانظر الانسن');
+  const v = verifyPhrase(lp, T, [{ spell: 'فلينظر' }, { spell: 'الانسن' }], { maxGap: 0.3 });
+  assert.equal(v.verified[0], false);
+  assert.notEqual(v.tokens[0], 'فلينظر');
+  assert.equal(v.verified[1], true);
+});
+
+test('كلمة من آية متشابهة تنفع بنفس الدرجة: ما نحكمش بالسماع', () => {
+  const { lp, T } = fakeProbs('وكلوا');
+  const v = verifyPhrase(lp, T, [{ spell: 'فكلوا', rivals: ['وكلوا'] }], { maxGap: 0.3 });
+  assert.equal(v.verified[0], false);
+  assert.deepEqual(v.tokens, ['وكلوا']);
+});

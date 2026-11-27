@@ -47,7 +47,7 @@ export class Listener {
         const r = e.results[i];
         const alts = [];
         for (let k = 0; k < r.length; k++) alts.push(r[k].transcript.trim().split(/\s+/).filter(Boolean));
-        this.onWords(alts[0], r.isFinal, `${session}:${i}`, alts);
+        this.onWords(alts[0], r.isFinal, `${session}:${i}`, alts, null);
       }
     };
     rec.onerror = (e) => {

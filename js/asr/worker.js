@@ -30,7 +30,12 @@ self.onmessage = async (e) => {
         x_lens: new ort.Tensor('int64', BigInt64Array.from([BigInt(frames)]), [1]),
       });
       const lp = out.log_probs;
-      self.postMessage({ type: 'text', id: msg.id, text: ctcGreedy(lp.data, lp.dims[1], lp.dims[2]), ms: performance.now() - t0 });
+      const text = ctcGreedy(lp.data, lp.dims[1], lp.dims[2]);
+      // الجملة الخلصانة: نبعت احتمالات النموذج كمان، عشان التسميع يقيس الصوت على الكلمات المتوقعة (align.js)
+      if (msg.withProbs) {
+        const probs = new Float32Array(lp.data);
+        self.postMessage({ type: 'text', id: msg.id, text, T: lp.dims[1], probs, ms: performance.now() - t0 }, [probs.buffer]);
+      } else self.postMessage({ type: 'text', id: msg.id, text, ms: performance.now() - t0 });
     } catch (err) {
       self.postMessage({ type: 'error', id: msg.id, message: String(err?.message || err) });
     }

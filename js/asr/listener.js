@@ -134,13 +134,14 @@ export class QuranListener {
         if (final) this.finished.add(ev.id);
         if (final || !this.finished.has(ev.id)) {
           const tokens = e.data.text.split(' ').filter(Boolean);
-          if (tokens.length || final) this.onWords(tokens, final, `${session}:${ev.id}`, [tokens]);
+          const asr = e.data.probs ? { probs: e.data.probs, T: e.data.T } : null;
+          if (tokens.length || final) this.onWords(tokens, final, `${session}:${ev.id}`, [tokens], asr);
         }
       }
       this.pump(session);
     };
     worker.addEventListener('message', onMsg);
-    worker.postMessage({ type: 'decode', id: reqId, audio: ev.audio }, [ev.audio.buffer]);
+    worker.postMessage({ type: 'decode', id: reqId, audio: ev.audio, withProbs: ev.type === 'final' }, [ev.audio.buffer]);
   }
 
   stop() {
