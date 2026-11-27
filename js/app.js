@@ -23,7 +23,7 @@ import { voiceFix } from './voicefix.js';
 import { Player, wordUrl, ayahUrl } from './audio.js';
 
 // رقم الإصدار — لازم يساوي رقم ذاكرة العمل بدون إنترنت في sw.js (يتأكد منه الاختبار)
-export const APP_VERSION = 33;
+export const APP_VERSION = 34;
 let reloadPending = false; // وصل تحديث أثناء التسميع: نعيد التحميل عند الرجوع لأي تبويب
 
 const app = document.getElementById('app');
@@ -659,7 +659,10 @@ function reportText(r) {
   const HEARD = { 'heard-unclear': 'سُمع مكانها ولم يكفِ للحكم', 'heard-mismatch': 'سُمع مكانها ولا يطابقها', 'not-heard': 'لم يُسمع مكانها شيء' };
   const lines = ['— ما أعاده محرك التعرف —'];
   r.transcripts.forEach((t, i) => {
-    lines.push(`${i + 1}) الخام: ${t.raw}${t.partial ? ' (غير مكتملة)' : ''}`);
+    const why = { pause: 'وقفة', long: 'قُطعت لطولها', stop: 'وقف الاستماع' }[t.phrase?.reason];
+    const info = t.phrase ? ` [${why || t.phrase.reason}، ${ar(t.phrase.sec.toFixed(1))} ث]` : '';
+    lines.push(`${i + 1}) الخام: ${t.raw}${t.partial ? ' (غير مكتملة)' : ''}${info}`);
+    if (t.verifiedByAudio) lines.push(`   اتأكد بالصوت: ${ar(t.verifiedByAudio.filter(Boolean).length)} من ${ar(t.verifiedByAudio.length)} كلمة`);
     if (t.alternatives.length > 1) lines.push(`   البدائل: ${t.alternatives.join(' | ')}`);
     if (t.chosen !== t.raw) lines.push(`   المختار للمطابقة: ${t.chosen}`);
     lines.push(`   المطبّع: ${t.normalized}`);

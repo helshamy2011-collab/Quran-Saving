@@ -10,6 +10,9 @@ import { verifyPhrase, modelSpelling } from './asr/align.js';
 // اتحدد بالقياس على 641 مقطع قرآن بأصوات ناس عاديين: أعلى قيمة ما بتعدّيش أغلاط أكتر من الكتابة الحرة
 // (الكلمات الصح المحسوبة صح 96.8% ← 98.4%، والغلط اللي بيعدّي صح 1.9% ← 1.0%، والكلمة الشبيهة 2.6% ← 2.3%)
 const VERIFY_MAX_GAP = 0.3;
+// الجملة ممكن تبدأ بكلام قبل الكلمة المتوقعة (إعادة آخر كلمتين، أو آخر كلمة اتقطعت من الجملة اللي قبلها):
+// على نفس المقاطع: من غير كلام قبلها النتيجة زي ما هي بالظبط (98.4%)، ومعاه الكلمات الصح المحسوبة صح 84.7% ← 96.1%
+const VERIFY_LEAD = 1;
 import { icon } from './icons.js';
 import { renderPages, autoFit, getView, wordInner, ayahNumber, whenPrintReady, pagesOf } from './mushaf.js';
 
@@ -308,7 +311,7 @@ export class Recitation {
         spell: modelSpelling(w.text), rivals: (m.rivals[p0 + i] || []).map((r) => r.form),
       }));
       const n = expected.findIndex((e) => !e.spell);
-      const v = verifyPhrase(asr.probs, asr.T, n < 0 ? expected : expected.slice(0, n), { maxGap: VERIFY_MAX_GAP });
+      const v = verifyPhrase(asr.probs, asr.T, n < 0 ? expected : expected.slice(0, n), { maxGap: VERIFY_MAX_GAP, lead: VERIFY_LEAD });
       if (v) { alts = [v.tokens]; verified = v.verified; }
     }
     // نختار من بدائل التعرف الأقرب للنص
@@ -328,6 +331,7 @@ export class Recitation {
       raw: rawAlts[0].join(' '),                    // ما أعاده المحرك أولاً كما هو
       alternatives: rawAlts.map((a) => a.join(' ')), // كل البدائل المتاحة
       ...(verified ? { verifiedByAudio: verified } : {}), // نموذج القرآن: الكلمات المتوقعة اللي الصوت طابقها
+      ...(asr?.reason ? { phrase: { reason: asr.reason, sec: asr.sec } } : {}), // الجملة خلصت ليه (وقفة/طولها/إيقاف) وطولها
       chosen: best.join(' '),                    // البديل المستخدم للمطابقة
       consumedByInterim: used, // حروف الجزء اللي طابق أثناء النتائج المؤقتة
       normalized: m.lastFinal?.normalized ?? '',  // النص المطبّع اللي دخل المطابقة

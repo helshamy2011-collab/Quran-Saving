@@ -139,6 +139,7 @@ export class QuranListener {
     if (ev.type === 'interim' && (this.finished.has(key) || ev.session !== this.session || !this.active)) { this.pump(); return; }
     this.busy = true;
     const reqId = `${key}:${ev.type}:${Math.random()}`;
+    const sec = ev.audio.length / 16000;
     const w = worker;
     const onMsg = (e) => {
       if (e.data.id !== reqId) return;
@@ -150,7 +151,7 @@ export class QuranListener {
         // الجملة الخلصانة بتوصل حتى لو الاستماع وقف أو اتعاد بعدها (كلامك قبل الوقفة ما يضيعش)
         if (final || (ev.session === this.session && !this.finished.has(key))) {
           const tokens = e.data.text.split(' ').filter(Boolean);
-          const asr = e.data.probs ? { probs: e.data.probs, T: e.data.T } : null;
+          const asr = e.data.probs ? { probs: e.data.probs, T: e.data.T, reason: ev.reason, sec } : null;
           if (tokens.length || final) this.onWords(tokens, final, key, [tokens], asr);
         }
       }

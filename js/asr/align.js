@@ -53,7 +53,10 @@ export function greedyText(lp, from, to) {
  * ← { k, words: [{ from, to, gap }] } — gap: البعد المتوسط لكل إطار في مكان الكلمة (0 = مطابقة تامة)
  *    أو null لو الكلمات ما تنفعش (مثلاً الجملة أقصر من كلمة)
  */
-export function alignWords(lp, T, words) {
+// lead: لو رقم، الجملة ممكن تبدأ بكلام قبل الكلمة المتوقعة (إعادة آخر كلمتين، أو آخر كلمة من الجملة اللي قبلها
+// اتقطعت): كل إطار من الكلام ده بيتحسب بأحسن قيمة ناقص lead، فالكلمة المتوقعة اللي اتقالت فعلاً (بعدها صغير)
+// دايماً أرخص من إنها تتعدّى، والكلام اللي مش منها أرخص يتعدّى من إنه يتحشر فيها
+export function alignWords(lp, T, words, { lead = null } = {}) {
   if (!words.length || T < 2) return null;
   // التسلسل: _ ح ر ف _ (▁) _ ح ر ف _ ... ؛ نعرف آخر موضع لكل كلمة
   const lab = [];
@@ -68,7 +71,10 @@ export function alignWords(lp, T, words) {
   const S = lab.length;
   const NEG = -1e30;
   let prev = new Float64Array(S).fill(NEG);
-  const back = new Uint8Array(T * S); // 0 نفس الموضع، 1 من قبله، 2 من قبله باتنين
+  const back = new Uint8Array(T * S); // 0 نفس الموضع، 1 من قبله، 2 من قبله باتنين، 3 بعد كلام قبل المتوقع
+  const top = frameMax(lp, T);
+  const useLead = lead != null;
+  let junk = useLead ? top[0] - lead : NEG; // كل الإطارات لحد دلوقتي كلام قبل المتوقع
   prev[0] = lp[lab[0]];
   if (S > 1) prev[1] = lp[lab[1]];
   for (let t = 1; t < T; t++) {
@@ -78,11 +84,13 @@ export function alignWords(lp, T, words) {
       let from = 0;
       if (s >= 1 && prev[s - 1] > best) { best = prev[s - 1]; from = 1; }
       if (s >= 2 && lab[s] !== 0 && lab[s] !== lab[s - 2] && prev[s - 2] > best) { best = prev[s - 2]; from = 2; }
+      if (s <= 1 && useLead && junk > best) { best = junk; from = 3; }
       if (best <= NEG) continue;
       cur[s] = best + lp[t * V + lab[s]];
       back[t * S + s] = from;
     }
     prev = cur;
+    if (useLead) junk += top[t] - lead;
   }
   // أنسب عدد كلمات: النهاية على آخر حرف في كلمة أو الفراغ بعده
   let bestK = -1;
@@ -93,16 +101,22 @@ export function alignWords(lp, T, words) {
   });
   if (bestK < 1) return null;
   // نرجع المسار: كل إطار في أنهي موضع
-  const path = new Int32Array(T);
+  const path = new Int32Array(T).fill(-1); // -1: كلام قبل المتوقع
   for (let t = T - 1, s = bestEnd; t >= 0; t--) {
     path[t] = s;
-    if (t) s -= back[t * S + s];
+    if (!t) break;
+    const b = back[t * S + s];
+    if (b === 3) break;
+    s -= b;
   }
-  const best = frameMax(lp, T);
+  const best = top;
   // حدود كل كلمة والبعد فيها (إطارات الفاصل بين الكلمات مش محسوبة على حد)
   const out = [];
   for (let i = 0; i < bestK; i++) out.push({ from: -1, to: -1, deficit: 0 });
+  let leadTo = 0; // آخر إطار من الكلام اللي قبل المتوقع
+  while (leadTo < T && path[leadTo] < 0) leadTo++;
   for (let t = 0; t < T; t++) {
+    if (path[t] < 0) continue;
     const w = own[path[t]];
     if (w < 0 || w >= bestK) continue;
     const o = out[w];
@@ -113,6 +127,7 @@ export function alignWords(lp, T, words) {
   return {
     k: bestK,
     score: bestScore,
+    lead: leadTo, // عدد إطارات الكلام اللي قبل الكلمة المتوقعة
     words: out.map((o) => ({ from: o.from, to: o.to, gap: o.to > o.from ? o.deficit / (o.to - o.from) : Infinity })),
   };
 }
@@ -123,10 +138,12 @@ export function alignWords(lp, T, words) {
  * expected: [{ spell, rivals: [spell] }] من أول الكلمة اللي المطابقة مستنياها
  * ← { tokens, verified: [bool لكل كلمة اتحاذت], k } أو null (نستخدم الكتابة الحرة)
  */
-export function verifyPhrase(lp, T, expected, { maxGap }) {
-  const al = alignWords(lp, T, expected.map((e) => e.spell));
+export function verifyPhrase(lp, T, expected, { maxGap, lead = null }) {
+  const al = alignWords(lp, T, expected.map((e) => e.spell), { lead });
   if (!al) return null;
   const tokens = [];
+  // الكلام اللي قبل الكلمة المتوقعة يتكتب زي ما النموذج سمعه (المطابقة بتتعامل معاه: تكرار، استعاذة…)
+  if (al.lead) tokens.push(...greedyText(lp, 0, al.lead).split(' ').filter(Boolean));
   const verified = [];
   al.words.forEach((w, i) => {
     const e = expected[i];

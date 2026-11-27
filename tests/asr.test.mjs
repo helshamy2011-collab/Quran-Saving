@@ -49,8 +49,8 @@ test('تقطيع الصوت: كلام طويل من غير وقفة يتقسم،
   const words = []; for (let i = 0; i < 81; i++) words.push(tone(0.4), silence(0.08));
   const ev = [...s.push(join(silence(0.5), ...words)), ...s.flush()];
   const finals = ev.filter((e) => e.type === 'final');
-  assert.ok(finals.length >= 3, `finals ${finals.length}`);
-  assert.ok(finals.every((f) => f.audio.length <= 12 * SR));
+  assert.ok(finals.length >= 2, `finals ${finals.length}`);
+  assert.ok(finals.every((f) => f.audio.length <= 30 * SR));
   const total = finals.reduce((a, f) => a + f.audio.length, 0);
   assert.ok(total >= 38 * SR, `total ${total / SR}s`);
 });
@@ -132,4 +132,34 @@ test('التحويل لـ 16 kHz: الصوت العادي زي ما هو، وا�
 test('التحويل لـ 16 kHz: الترددات فوق اللي النموذج بيسمعه بتتشال (ما تتقلبش تشويش)', () => {
   const out = new Resampler(48000).push(sine(48000, 12000, 1));
   assert.ok(rmsOf(out.subarray(2000, 14000)) < 0.01, `rms ${rmsOf(out.subarray(2000, 14000))}`);
+});
+
+test('تقطيع آية طويلة من غير وقفة: القطع بين كلمتين، مش جوه كلمة عند سكتة الهمزة', () => {
+  // كل كلمة ٥٠٠ ms فيها سكتة قصيرة (٣٠ ms، زي همزة «جَآءَتۡهُمُ») في نصها، وبين الكلمات ٩٠ ms سكوت
+  const parts = [silence(0.5)];
+  const wordStarts = [];
+  let t = 0.5;
+  for (let i = 0; i < 80; i++) {
+    wordStarts.push(t);
+    parts.push(tone(0.235), silence(0.03), tone(0.235), silence(0.09));
+    t += 0.59;
+  }
+  const s = new Segmenter();
+  const ev = s.push(join(...parts));
+  const long = ev.find((e) => e.type === 'final' && e.reason === 'long');
+  assert.ok(long, 'آية أطول من ٣٠ ثانية اتقفلت عند الحد');
+  const cutSec = long.audio.length / SR + 0.5 - 0.3; // بداية الجملة = أول كلام ناقص ٣٠٠ ms قبله
+  // القطع لازم يقع في السكوت بين كلمتين (آخر ٩٠ ms من كل ٥٩٠)، مش في سكتة النص
+  const inWord = (cutSec - 0.5) % 0.59;
+  assert.ok(inWord > 0.49, `القطع جوه الكلمة: ${inWord.toFixed(3)} ثانية من أولها`);
+});
+
+test('الجملة بتبدأ بكلام قبل الكلمة المتوقعة (إعادة كلمة): الكلمات المتوقعة تتعرف، والكلام اللي قبلها يتكتب زي ما اتسمع', () => {
+  const { lp, T } = fakeProbs('ما جاءتهم البينه');
+  const expected = [{ spell: 'جاءتهم' }, { spell: 'البينه' }];
+  // من غير مرونة: «ما» بتتحشر في «جاءتهم» فما تتعرفش
+  assert.equal(verifyPhrase(lp, T, expected, { maxGap: 0.3 }).verified[0], false);
+  const v = verifyPhrase(lp, T, expected, { maxGap: 0.3, lead: 1 });
+  assert.deepEqual(v.verified, [true, true]);
+  assert.deepEqual(v.tokens, ['ما', 'جاءتهم', 'البينه']);
 });

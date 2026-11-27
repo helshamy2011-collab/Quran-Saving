@@ -1,13 +1,16 @@
 // تقطيع الصوت لجُمل بالوقفات (بدون DOM: يتجرّب في Node)
 // الصوت يدخل 16 kHz على دفعات؛ يطلع أحداث:
 //   { type: 'interim', id, audio }  الجملة لحد دلوقتي (تتفك وتتعرض وانت لسه بتقرأ)
-//   { type: 'final', id, audio }    الجملة خلصت (وقفة، أو طولها وصل للحد)
+//   { type: 'final', id, audio, reason }  الجملة خلصت: reason = 'pause' وقفة | 'long' طولها وصل للحد | 'stop' الاستماع وقف
 const FRAME = 480;              // 30 ms
 const PREROLL = 10;             // 300 ms قبل أول كلام (بداية الكلمة الأولى ما تتقصّش)
 const END_SILENCE = 20;         // 600 ms سكوت = آخر الجملة
 const INTERIM_EVERY = 0.6 * 16000;
-const MAX_LEN = 12 * 16000;
-const NOISE_WINDOW = 150;       // 4.5 ثانية     // جملة أطول من كده تتقفل عند أهدأ نقطة في آخر 3 ثواني
+// جملة أطول من كده تتقفل عند أطول سكوت في آخر 5 ثواني (الآيات الطويلة بتتقرأ أحياناً من غير وقفة؛
+// الحد كان 12 ثانية والقطع عند «أهدى إطار» جه مرة جوه «جَآءَتۡهُمُ» عند سكتة الهمزة)
+const MAX_LEN = 30 * 16000;
+const CUT_WINDOW = 166;         // 5 ثواني
+const NOISE_WINDOW = 150;       // 4.5 ثانية
 
 export class Segmenter {
   constructor() {
@@ -62,20 +65,34 @@ export class Segmenter {
     this.sinceDecode += f.length;
     if (loud) { this.speech = true; this.silence = 0; } else this.silence++;
 
-    if (this.speech && this.silence >= END_SILENCE) { this.close(this.frames.length, events); return; }
-    if (this.frames.length * FRAME >= MAX_LEN) {
-      // أهدأ إطار في آخر 3 ثواني (غالباً بين كلمتين)
-      const from = Math.max(0, this.frames.length - 100);
-      let cut = this.frames.length;
-      let min = Infinity;
-      for (let i = from; i < this.frames.length - 3; i++) if (this.levels[i] < min) { min = this.levels[i]; cut = i + 1; }
-      this.close(cut, events);
-      return;
-    }
+    if (this.speech && this.silence >= END_SILENCE) { this.close(this.frames.length, events, 'pause'); return; }
+    if (this.frames.length * FRAME >= MAX_LEN) { this.close(this.cutPoint(), events, 'long'); return; }
     if (this.speech && this.sinceDecode >= INTERIM_EVERY) {
       this.sinceDecode = 0;
       events.push({ type: 'interim', id: this.id, audio: this.audio(this.frames.length) });
     }
+  }
+
+  // مكان القطع في جملة طويلة: نص أطول سكوت متصل في آخر 5 ثواني. السكتة جوه الكلمة (همزة، حرف شديد زي ت ب ق)
+  // قصيرة (30–60 ms)، والسكوت بين كلمتين أطول، فأطول سكوت غالباً بين كلمتين. لو مفيش سكوت خالص: أهدى إطار
+  cutPoint() {
+    const n = this.frames.length;
+    const from = Math.max(1, n - CUT_WINDOW);
+    const thr = this.threshold();
+    let bestLen = 0;
+    let bestMid = -1;
+    for (let i = from; i < n - 3;) {
+      if (this.levels[i] > thr) { i++; continue; }
+      let j = i;
+      while (j < n - 3 && this.levels[j] <= thr) j++;
+      if (j - i >= bestLen) { bestLen = j - i; bestMid = Math.floor((i + j) / 2); }
+      i = j;
+    }
+    if (bestMid >= 0) return bestMid + 1;
+    let cut = n;
+    let min = Infinity;
+    for (let i = from; i < n - 3; i++) if (this.levels[i] < min) { min = this.levels[i]; cut = i + 1; }
+    return cut;
   }
 
   audio(n) {
@@ -84,8 +101,8 @@ export class Segmenter {
     return out;
   }
 
-  close(n, events) {
-    events.push({ type: 'final', id: this.id, audio: this.audio(n) });
+  close(n, events, reason) {
+    events.push({ type: 'final', id: this.id, audio: this.audio(n), reason });
     this.id++;
     const rest = this.frames.slice(n);
     const restLevels = this.levels.slice(n);
@@ -105,7 +122,7 @@ export class Segmenter {
   // إيقاف الاستماع: الجملة اللي فيها كلام تتقفل
   flush() {
     const events = [];
-    if (this.speech && this.frames.length) this.close(this.frames.length, events);
+    if (this.speech && this.frames.length) this.close(this.frames.length, events, 'stop');
     return events;
   }
 }
