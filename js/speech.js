@@ -74,24 +74,12 @@ export class Listener {
   }
 }
 
-// ---------- طريقة السماع (لكل جهاز) ----------
-// device: التعرف الصوتي بتاع المتصفح (أبل/جوجل) | quran: «نموذج القرآن» التجريبي على الجهاز نفسه
-
-const ENGINE_KEY = 'asr-engine';
-export function getEngine() {
-  let e = 'device';
-  try { e = localStorage.getItem(ENGINE_KEY) === 'quran' ? 'quran' : 'device'; } catch { /* التخزين غير متاح */ }
-  if (e === 'quran' && !quranAsrSupported) return 'device';
-  if (e === 'device' && !speechSupported && quranAsrSupported) return 'quran';
-  return e;
-}
-export function setEngine(e) {
-  try { localStorage.setItem(ENGINE_KEY, e); } catch { /* التخزين غير متاح */ }
-}
+// ---------- طريقة السماع ----------
+// التسميع كله بـ«نموذج القرآن» (متدرّب على التلاوة، على الجهاز نفسه). التعرف الصوتي بتاع المتصفح احتياطي بس
+// للأجهزة القديمة اللي ما تقدرش تشغّل النموذج
 export { quranAsrSupported };
-// فيه طريقة سماع شغالة على الجهاز ده؟
-export const canListen = () => speechSupported || quranAsrSupported;
+export const canListen = () => quranAsrSupported || speechSupported;
 
 export function createListener(opts) {
-  return getEngine() === 'quran' ? new QuranListener(opts) : new Listener(opts);
+  return quranAsrSupported ? new QuranListener(opts) : new Listener(opts);
 }

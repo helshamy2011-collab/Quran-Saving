@@ -9,7 +9,7 @@ import {
 } from './store.js';
 import { todayPlan, recordSession, recordPractice, isReadIssue, stats, projection, previewChunk, dueWeak, weakAyahs, memorizedSet, surahProgress, setFocus, UNIT_LABEL, WEAK_INTERVALS } from './plan.js';
 import { STATUS, isMistake } from './matcher.js';
-import { canListen, getEngine, setEngine, quranAsrSupported } from './speech.js';
+import { canListen } from './speech.js';
 import { Recitation, STATUS_LABEL, wordsOf } from './recitation.js';
 import { icon } from './icons.js';
 import { renderGuided } from './guided.js';
@@ -23,7 +23,7 @@ import { voiceFix } from './voicefix.js';
 import { Player, wordUrl, ayahUrl } from './audio.js';
 
 // رقم الإصدار — لازم يساوي رقم ذاكرة العمل بدون إنترنت في sw.js (يتأكد منه الاختبار)
-export const APP_VERSION = 31;
+export const APP_VERSION = 32;
 let reloadPending = false; // وصل تحديث أثناء التسميع: نعيد التحميل عند الرجوع لأي تبويب
 
 const app = document.getElementById('app');
@@ -1611,9 +1611,6 @@ function renderPlan({ welcome = false } = {}) {
       <fieldset class="card">
         <legend>${icon('bell')}التسميع والتذكير</legend>
         <div class="field-row">
-          <label class="field"><span>لهجة التعرف على الصوت</span><select name="lang">
-            ${[['ar-SA', 'العربية (السعودية)'], ['ar-EG', 'العربية (مصر)'], ['ar-AE', 'العربية (الإمارات)'], ['ar-JO', 'العربية (الأردن)'], ['ar-MA', 'العربية (المغرب)']].map(([v, l]) => `<option value="${v}" ${v === s.lang ? 'selected' : ''}>${l}</option>`).join('')}
-          </select></label>
           <label class="field"><span>القارئ (للاستماع)</span><select name="reciter">
             ${Object.entries(RECITERS).map(([v, l]) => `<option value="${v}" ${v === s.reciter ? 'selected' : ''}>${l}</option>`).join('')}
           </select></label>
@@ -1634,15 +1631,6 @@ function renderPlan({ welcome = false } = {}) {
       <div class="card projection" id="proj" role="status" aria-live="polite"></div>
       <div class="form-submit"><button class="btn primary big block" type="submit">${icon('check')}${welcome ? 'ابدأ الخطة' : 'حفظ الخطة'}</button></div>
     </form>
-
-    ${quranAsrSupported ? `<section class="card">
-      <h2>طريقة السماع في التسميع</h2>
-      <p class="muted small">على الجهاز ده بس. «نموذج القرآن» تجريبي: متدرّب على تلاوة القرآن ويشتغل على الجهاز نفسه من غير نت بعد أول تحميل (حوالي ٣٠ ميجا)، وبيكتب الحروف اللي اتقالت فعلاً فما بيخبّيش الغلط.</p>
-      <div class="segmented two" role="radiogroup" aria-label="طريقة السماع">
-        <label><input type="radio" name="engine" value="device" ${getEngine() === 'device' ? 'checked' : ''}><span>${icon('mic', { size: 16 })}سماع الجهاز</span></label>
-        <label><input type="radio" name="engine" value="quran" ${getEngine() === 'quran' ? 'checked' : ''}><span>${icon('book', { size: 16 })}نموذج القرآن (تجريبي)</span></label>
-      </div>
-    </section>` : ''}
 
     <section class="card">
       <h2>ألوان القراءة</h2>
@@ -1666,9 +1654,6 @@ function renderPlan({ welcome = false } = {}) {
 
   const form = document.getElementById('pf');
   bindThemePicker(app);
-  app.querySelectorAll('input[name=engine]').forEach((r) => {
-    r.onchange = () => { setEngine(r.value); toast(r.value === 'quran' ? 'التسميع هيسمع بنموذج القرآن (تجريبي)' : 'التسميع هيسمع بسماع الجهاز'); };
-  });
   const read = () => {
     const fd = new FormData(form);
     return {
@@ -1683,7 +1668,7 @@ function renderPlan({ welcome = false } = {}) {
       farAmount: Math.max(0.5, Number(fd.get('farAmount')) || 1),
       farUnit: fd.get('farUnit'),
       prior: fd.getAll('prior').map(Number),
-      lang: fd.get('lang'),
+      lang: s.lang, // لهجة التعرف الصوتي بتاع المتصفح (احتياطي بس للأجهزة اللي ما تشغّلش نموذج القرآن)
       reciter: fd.get('reciter'),
       warnWeak: fd.get('warnWeak') === 'on',
       voiceFix: fd.get('voiceFix') === 'on',
